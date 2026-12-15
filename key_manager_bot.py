@@ -245,7 +245,7 @@ async def generate(update: Update, context: ContextTypes.DEFAULT_TYPE):
         label = " ".join(context.args)[:80] if context.args else "Telegram key"
         key_type = "CUSTOM"
     try:
-        data = await api("POST", "/admin/keys", json={"label": label, "key_type": "music"})
+        data = await api("POST", "/user/keys", telegram_user_id=update.effective_user.id, json={"label": label})
         await update.effective_message.reply_text(
             f"✅ {key_type} API key created. Save it now; it is shown only once.\n"
             f"ID: {data['id']}\nLabel: {html.escape(data['label'])}\n\n"
