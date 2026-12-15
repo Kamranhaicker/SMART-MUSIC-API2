@@ -155,7 +155,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     elif action == "deleteall_yes":
         await delete_all(update, context)
     elif action == "home":
-        await query.message.reply_text("🔐 SMART API KEY MANAGER", reply_markup=dashboard_keyboard(is_owner(update), is_admin(update))
+        await query.message.reply_text("🔐 SMART API KEY MANAGER", reply_markup=dashboard_keyboard(is_owner(update), is_admin(update)))
 
 
 async def pending_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
