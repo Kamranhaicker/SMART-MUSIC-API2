@@ -76,14 +76,15 @@ def dashboard_keyboard(owner: bool = False):
         [InlineKeyboardButton("🎵 Generate Music Key", callback_data="gen:music", style="success")],
         [InlineKeyboardButton("🔑 My Keys", callback_data="mykeys", style="primary"),
          InlineKeyboardButton("📡 API Status", callback_data="status", style="success")],
-        [InlineKeyboardButton("🗑️ Delete a Key", callback_data="delete", style="danger")],
     ]
-    rows.extend([
-        [InlineKeyboardButton("➕ Add Admin", callback_data="addadmin", style="success"),
-         InlineKeyboardButton("➖ Remove Admin", callback_data="removeadmin", style="danger")],
-        [InlineKeyboardButton("👥 Admin List", callback_data="admins", style="primary")],
-        [InlineKeyboardButton("⚠️ Revoke ALL Keys", callback_data="deleteall_confirm", style="danger")],
-    ])
+    if owner:
+        rows.extend([
+            [InlineKeyboardButton("🗑️ Delete a Key", callback_data="delete", style="danger")],
+            [InlineKeyboardButton("➕ Add Admin", callback_data="addadmin", style="success"),
+             InlineKeyboardButton("➖ Remove Admin", callback_data="removeadmin", style="danger")],
+            [InlineKeyboardButton("👥 Admin List", callback_data="admins", style="primary")],
+            [InlineKeyboardButton("⚠️ Revoke ALL Keys", callback_data="deleteall_confirm", style="danger")],
+        ])
     rows.extend([
         [InlineKeyboardButton("⚡ POWERED BY SMART BOY", url="https://t.me/SMART_OPll", style="success")],
         [InlineKeyboardButton("👑 OWNER @SMART_OPll", url="https://t.me/SMART_OPll", style="primary")],
@@ -102,20 +103,23 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "⚡ Powered by SMART BOY • @SMART_OPll"
     )
     await update.effective_message.reply_text(
-        help_text, reply_markup=dashboard_keyboard(True)
+        help_text, reply_markup=dashboard_keyboard(is_owner(update))
     )
 
 
 async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
-    if not is_authorized(update):
-        return await query.message.reply_text("⛔ Access denied. Owner/Admin only.")
     action = query.data or ""
+    if action in {"delete", "deleteall_confirm", "deleteall_yes", "addadmin", "removeadmin", "admins"} and not is_owner(update):
+        return await query.message.reply_text("⛔ Ye feature sirf Owner ke liye hai.")
     if action == "gen:music":
         label = "MUSIC BOT"
         try:
-            data = await api("POST", "/admin/keys", json={"label": label, "key_type": "music"})
+            data = await api("POST", "/admin/keys", json={
+                "label": label, "key_type": "music",
+                "telegram_user_id": update.effective_user.id,
+            })
             await query.message.reply_text(
                 f"✅ {label} API key created. Save it now; it is shown only once.\n"
                 f"ID: {data['id']}\nLabel: {html.escape(data['label'])}\n\n"
@@ -130,6 +134,8 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     elif action == "status":
         await status(update, context)
     elif action == "delete":
+        if not is_owner(update):
+            return await query.message.reply_text("⛔ API keys delete karne ka access sirf Owner ko hai.")
         context.user_data["pending_action"] = "delete"
         await query.message.reply_text("🗑️ Revoke karne wali key ka KEY_ID bhejein.")
     elif action in {"addadmin", "removeadmin"}:
@@ -159,6 +165,8 @@ async def pending_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     value = (update.effective_message.text or "").strip()
     if action == "delete":
+        if not is_owner(update):
+            return await update.effective_message.reply_text("⛔ API keys delete karne ka access sirf Owner ko hai.")
         try:
             data = await api("DELETE", "/admin/keys/" + value)
             await update.effective_message.reply_text(f"✅ Key revoked: {data['revoked']}")
@@ -230,19 +238,16 @@ async def list_admins(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def generate(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if await deny_if_not_admin(update):
-        return
     requested = context.args[0].lower() if context.args else ""
     if requested == "chat":
         return await update.effective_message.reply_text("💬 Chat Key generation filhaal disabled hai.")
-    if requested == "music":
-        label = "MUSIC BOT"
-        key_type = "MUSIC BOT"
-    else:
-        label = " ".join(context.args)[:80] if context.args else "Telegram key"
-        key_type = "CUSTOM"
+    label = " ".join(context.args)[:80] if context.args else "MUSIC BOT"
+    key_type = "MUSIC BOT"
     try:
-        data = await api("POST", "/admin/keys", json={"label": label, "key_type": "music"})
+        data = await api("POST", "/admin/keys", json={
+            "label": label, "key_type": "music",
+            "telegram_user_id": update.effective_user.id,
+        })
         await update.effective_message.reply_text(
             f"✅ {key_type} API key created. Save it now; it is shown only once.\n"
             f"ID: {data['id']}\nLabel: {html.escape(data['label'])}\n\n"
@@ -255,10 +260,9 @@ async def generate(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def mykeys(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if await deny_if_not_admin(update):
-        return
     try:
-        data = await api("GET", "/admin/keys")
+        params = {} if is_owner(update) else {"params": {"telegram_user_id": update.effective_user.id}}
+        data = await api("GET", "/admin/keys", **params)
         rows = data.get("keys", [])
         if not rows:
             return await update.effective_message.reply_text("No generated keys yet.")
@@ -273,8 +277,8 @@ async def mykeys(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def delete_key(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if await deny_if_not_admin(update):
-        return
+    if not is_owner(update):
+        return await update.effective_message.reply_text("⛔ API keys delete karne ka access sirf Owner ko hai.")
     if not context.args:
         return await update.effective_message.reply_text("Use: /delete KEY_ID")
     try:
