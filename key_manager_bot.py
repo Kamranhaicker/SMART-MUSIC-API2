@@ -114,7 +114,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if action in {"delete", "deleteall_confirm", "deleteall_yes", "addadmin", "removeadmin", "admins"} and not is_owner(update):
         return await query.message.reply_text("⛔ Ye feature sirf Owner ke liye hai.")
     if action == "gen:music":
-        label = "SMART BOY"
+        label = "@SMART_OPll"
         try:
             data = await api("POST", "/admin/keys", json={
                 "label": label, "key_type": "music",
@@ -242,7 +242,7 @@ async def generate(update: Update, context: ContextTypes.DEFAULT_TYPE):
     requested = context.args[0].lower() if context.args else ""
     if requested == "chat":
         return await update.effective_message.reply_text("💬 Chat Key generation filhaal disabled hai.")
-    label = " ".join(context.args)[:80] if context.args else "SMART BOY"
+    label = " ".join(context.args)[:80] if context.args else "@SMART_OPll"
     key_type = "MUSIC BOT"
     try:
         data = await api("POST", "/admin/keys", json={
