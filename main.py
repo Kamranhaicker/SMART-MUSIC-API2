@@ -102,6 +102,8 @@ def _db():
     columns = {row[1] for row in conn.execute("PRAGMA table_info(api_keys)").fetchall()}
     if "key_type" not in columns:
         conn.execute("ALTER TABLE api_keys ADD COLUMN key_type TEXT NOT NULL DEFAULT 'music'")
+    if "telegram_user_id" not in columns:
+        conn.execute("ALTER TABLE api_keys ADD COLUMN telegram_user_id TEXT")
     conn.commit()
     try:
         yield conn
@@ -464,6 +466,29 @@ async def chat_completions(payload: dict[str, Any], x_api_key: str | None = Head
         return data
     except ValueError as exc:
         raise HTTPException(status_code=502, detail="Chat provider returned an invalid response") from exc
+
+@app.post("/user/keys")
+def user_create_key(payload: dict[str, Any], x_key_manager_token: str | None = Header(default=None), x_telegram_user_id: str | None = Header(default=None)) -> dict[str, Any]:
+    _require_admin(x_key_manager_token)
+    if not x_telegram_user_id or not x_telegram_user_id.isdigit():
+        raise HTTPException(status_code=400, detail="Valid Telegram user ID required")
+    label = str(payload.get("label") or "MUSIC BOT").strip()[:80] or "MUSIC BOT"
+    key = "smk_" + secrets.token_urlsafe(32)
+    key_id = uuid.uuid4().hex[:12]
+    with _db() as conn:
+        conn.execute("INSERT INTO api_keys (id, key_hash, label, key_type, telegram_user_id) VALUES (?, ?, ?, ?, ?)", (key_id, _key_hash(key), label, "music", x_telegram_user_id))
+    return {"status": "ok", "id": key_id, "label": label, "key_type": "music", "api_key": key}
+
+
+@app.get("/user/keys")
+def user_list_keys(x_key_manager_token: str | None = Header(default=None), x_telegram_user_id: str | None = Header(default=None)) -> dict[str, Any]:
+    _require_admin(x_key_manager_token)
+    if not x_telegram_user_id or not x_telegram_user_id.isdigit():
+        raise HTTPException(status_code=400, detail="Valid Telegram user ID required")
+    with _db() as conn:
+        rows = conn.execute("SELECT id, label, key_type, created_at, revoked FROM api_keys WHERE telegram_user_id=? ORDER BY created_at DESC", (x_telegram_user_id,)).fetchall()
+    return {"status": "ok", "keys": [dict(row) for row in rows]}
+
 
 @app.post("/admin/keys")
 def admin_create_key(payload: dict[str, Any], x_key_manager_token: str | None = Header(default=None)) -> dict[str, Any]:
