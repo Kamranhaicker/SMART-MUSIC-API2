@@ -63,31 +63,27 @@ async def deny_if_not_admin(update: Update) -> bool:
     return False
 
 
-async def api(method: str, path: str, *, telegram_user_id: int | None = None, **kwargs):
+async def api(method: str, path: str, **kwargs):
     headers = {"X-Key-Manager-Token": ADMIN_TOKEN}
-    if telegram_user_id is not None:
-        headers["X-Telegram-User-Id"] = str(telegram_user_id)
     async with httpx.AsyncClient(timeout=20) as client:
         response = await client.request(method, API_BASE_URL + path, headers=headers, **kwargs)
         response.raise_for_status()
         return response.json()
 
 
-def dashboard_keyboard(owner: bool = False, admin: bool = False):
+def dashboard_keyboard(owner: bool = False):
     rows = [
         [InlineKeyboardButton("🎵 Generate Music Key", callback_data="gen:music", style="success")],
-        [InlineKeyboardButton("🔑 My Keys", callback_data="mykeys", style="primary")],
+        [InlineKeyboardButton("🔑 My Keys", callback_data="mykeys", style="primary"),
+         InlineKeyboardButton("📡 API Status", callback_data="status", style="success")],
+        [InlineKeyboardButton("🗑️ Delete a Key", callback_data="delete", style="danger")],
     ]
-    if owner or admin:
-        rows.append([InlineKeyboardButton("📡 API Status", callback_data="status", style="success"),
-                     InlineKeyboardButton("🗑️ Delete a Key", callback_data="delete", style="danger")])
-    if owner:
-        rows.extend([
-            [InlineKeyboardButton("➕ Add Admin", callback_data="addadmin", style="success"),
-             InlineKeyboardButton("➖ Remove Admin", callback_data="removeadmin", style="danger")],
-            [InlineKeyboardButton("👥 Admin List", callback_data="admins", style="primary")],
-            [InlineKeyboardButton("⚠️ Revoke ALL Keys", callback_data="deleteall_confirm", style="danger")],
-        ])
+    rows.extend([
+        [InlineKeyboardButton("➕ Add Admin", callback_data="addadmin", style="success"),
+         InlineKeyboardButton("➖ Remove Admin", callback_data="removeadmin", style="danger")],
+        [InlineKeyboardButton("👥 Admin List", callback_data="admins", style="primary")],
+        [InlineKeyboardButton("⚠️ Revoke ALL Keys", callback_data="deleteall_confirm", style="danger")],
+    ])
     rows.extend([
         [InlineKeyboardButton("⚡ POWERED BY SMART BOY", url="https://t.me/SMART_OPll", style="success")],
         [InlineKeyboardButton("👑 OWNER @SMART_OPll", url="https://t.me/SMART_OPll", style="primary")],
@@ -106,21 +102,20 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "⚡ Powered by SMART BOY • @SMART_OPll"
     )
     await update.effective_message.reply_text(
-        help_text, reply_markup=dashboard_keyboard(is_owner(update), is_admin(update))
+        help_text, reply_markup=dashboard_keyboard(True)
     )
 
 
 async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
+    if not is_authorized(update):
+        return await query.message.reply_text("⛔ Access denied. Owner/Admin only.")
     action = query.data or ""
-    restricted = {"status", "delete", "admins", "deleteall_confirm", "deleteall_yes", "addadmin", "removeadmin"}
-    if action in restricted and not is_authorized(update):
-        return await query.message.reply_text("⛔ Ye option sirf Owner/Admin ke liye hai.")
     if action == "gen:music":
         label = "MUSIC BOT"
         try:
-            data = await api("POST", "/user/keys", telegram_user_id=update.effective_user.id, json={"label": label})
+            data = await api("POST", "/admin/keys", json={"label": label, "key_type": "music"})
             await query.message.reply_text(
                 f"✅ {label} API key created. Save it now; it is shown only once.\n"
                 f"ID: {data['id']}\nLabel: {html.escape(data['label'])}\n\n"
@@ -155,7 +150,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     elif action == "deleteall_yes":
         await delete_all(update, context)
     elif action == "home":
-        await query.message.reply_text("🔐 SMART API KEY MANAGER", reply_markup=dashboard_keyboard(is_owner(update), is_admin(update)))
+        await query.message.reply_text("🔐 SMART API KEY MANAGER", reply_markup=dashboard_keyboard(is_owner(update)))
 
 
 async def pending_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -235,6 +230,8 @@ async def list_admins(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def generate(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if await deny_if_not_admin(update):
+        return
     requested = context.args[0].lower() if context.args else ""
     if requested == "chat":
         return await update.effective_message.reply_text("💬 Chat Key generation filhaal disabled hai.")
@@ -245,7 +242,7 @@ async def generate(update: Update, context: ContextTypes.DEFAULT_TYPE):
         label = " ".join(context.args)[:80] if context.args else "Telegram key"
         key_type = "CUSTOM"
     try:
-        data = await api("POST", "/user/keys", telegram_user_id=update.effective_user.id, json={"label": label})
+        data = await api("POST", "/admin/keys", json={"label": label, "key_type": "music"})
         await update.effective_message.reply_text(
             f"✅ {key_type} API key created. Save it now; it is shown only once.\n"
             f"ID: {data['id']}\nLabel: {html.escape(data['label'])}\n\n"
@@ -258,8 +255,10 @@ async def generate(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def mykeys(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if await deny_if_not_admin(update):
+        return
     try:
-        data = await api("GET", "/user/keys", telegram_user_id=update.effective_user.id)
+        data = await api("GET", "/admin/keys")
         rows = data.get("keys", [])
         if not rows:
             return await update.effective_message.reply_text("No generated keys yet.")
