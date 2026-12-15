@@ -478,16 +478,30 @@ def admin_create_key(payload: dict[str, Any], x_key_manager_token: str | None = 
         raise HTTPException(status_code=400, detail="key_type must be 'music' or 'chat'")
     key = "smk_" + secrets.token_urlsafe(32)
     key_id = uuid.uuid4().hex[:12]
+    telegram_user_id = payload.get("telegram_user_id")
+    telegram_user_id = str(telegram_user_id) if telegram_user_id is not None else None
     with _db() as conn:
-        conn.execute("INSERT INTO api_keys (id, key_hash, label, key_type) VALUES (?, ?, ?, ?)", (key_id, _key_hash(key), label, key_type))
+        conn.execute(
+            "INSERT INTO api_keys (id, key_hash, label, key_type, telegram_user_id) VALUES (?, ?, ?, ?, ?)",
+            (key_id, _key_hash(key), label, key_type, telegram_user_id),
+        )
     return {"status": "ok", "id": key_id, "label": label, "key_type": key_type, "api_key": key}
 
 
 @app.get("/admin/keys")
-def admin_list_keys(x_key_manager_token: str | None = Header(default=None)) -> dict[str, Any]:
+def admin_list_keys(
+    telegram_user_id: str | None = Query(default=None),
+    x_key_manager_token: str | None = Header(default=None),
+) -> dict[str, Any]:
     _require_admin(x_key_manager_token)
     with _db() as conn:
-        rows = conn.execute("SELECT id, label, key_type, created_at, revoked FROM api_keys ORDER BY created_at DESC").fetchall()
+        if telegram_user_id is None:
+            rows = conn.execute("SELECT id, label, key_type, created_at, revoked, telegram_user_id FROM api_keys ORDER BY created_at DESC").fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT id, label, key_type, created_at, revoked, telegram_user_id FROM api_keys WHERE telegram_user_id=? ORDER BY created_at DESC",
+                (str(telegram_user_id),),
+            ).fetchall()
     return {"status": "ok", "keys": [dict(row) for row in rows]}
 
 
