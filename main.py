@@ -37,6 +37,8 @@ MAX_DOWNLOAD_MB = int(os.getenv("MAX_DOWNLOAD_MB", "250"))
 MAX_DOWNLOAD_BYTES = MAX_DOWNLOAD_MB * 1024 * 1024
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO").upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+# Prevent httpx from logging request URLs, which may contain Telegram bot tokens.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 log = logging.getLogger("smart-music")
 
 _SECRET_PATTERNS = [
