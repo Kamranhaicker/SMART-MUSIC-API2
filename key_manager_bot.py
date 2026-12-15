@@ -122,7 +122,8 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             })
             await query.message.reply_text(
                 f"✅ {label} API key created. Save it now; it is shown only once.\n"
-                f"ID: {data['id']}\nLabel: {html.escape(data['label'])}\n\n"
+                f"ID: {data['id']}\nLabel: {html.escape(data['label'])}\n"
+                f"🌐 API URL: {html.escape(API_BASE_URL)}\n\n"
                 f"<code>{html.escape(data['api_key'])}</code>",
                 parse_mode="HTML"
             )
@@ -250,7 +251,8 @@ async def generate(update: Update, context: ContextTypes.DEFAULT_TYPE):
         })
         await update.effective_message.reply_text(
             f"✅ {key_type} API key created. Save it now; it is shown only once.\n"
-            f"ID: {data['id']}\nLabel: {html.escape(data['label'])}\n\n"
+            f"ID: {data['id']}\nLabel: {html.escape(data['label'])}\n"
+            f"🌐 API URL: {html.escape(API_BASE_URL)}\n\n"
             f"<code>{html.escape(data['api_key'])}</code>",
             parse_mode="HTML"
         )
