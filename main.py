@@ -396,6 +396,50 @@ def health() -> dict[str, Any]:
 
 
 
+@app.get("/search")
+def search_youtube(
+    q: str = Query(..., min_length=1, max_length=200),
+    limit: int = Query(default=1, ge=1, le=5),
+    x_api_key: str | None = Header(default=None),
+    api_key: str | None = Query(default=None),
+) -> dict[str, Any]:
+    """Search YouTube and return compact results for Telegram music bots."""
+    authorize(x_api_key, api_key, required_type="music")
+    query = " ".join(q.split())
+    if not query:
+        raise HTTPException(status_code=400, detail="Search query is empty")
+    try:
+        with yt_dlp.YoutubeDL(build_options()) as ydl:
+            data = ydl.extract_info(f"ytsearch{limit}:{query}", download=False)
+        entries = (data or {}).get("entries") or []
+        results = []
+        for item in entries:
+            if not item or not item.get("id"):
+                continue
+            duration_seconds = int(item.get("duration") or 0)
+            duration = ""
+            if duration_seconds:
+                minutes, seconds = divmod(duration_seconds, 60)
+                hours, minutes = divmod(minutes, 60)
+                duration = f"{hours}:{minutes:02d}:{seconds:02d}" if hours else f"{minutes}:{seconds:02d}"
+            thumbnail = item.get("thumbnail")
+            results.append({
+                "id": item.get("id"),
+                "title": item.get("title") or query,
+                "duration": duration or None,
+                "thumbnails": [{"url": thumbnail}] if thumbnail else [],
+                "channel": {"name": item.get("channel") or item.get("uploader") or "YouTube"},
+                "link": item.get("webpage_url") or f"https://www.youtube.com/watch?v={item.get('id')}",
+                "viewCount": {"short": str(item.get("view_count") or "")},
+            })
+        return {"status": "ok", "result": results}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        log.warning("YouTube search failed (%s)", type(exc).__name__)
+        raise HTTPException(status_code=502, detail="YouTube search is temporarily unavailable") from exc
+
+
 @app.post("/v1/chat/completions")
 async def chat_completions(payload: dict[str, Any], x_api_key: str | None = Header(default=None)) -> dict[str, Any]:
     authorize(x_api_key, required_type="chat")
