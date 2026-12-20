@@ -19,7 +19,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 import yt_dlp
-from fastapi import FastAPI, Header, HTTPException, Query
+from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 
@@ -631,14 +631,16 @@ def download(
 
 
 KEY_MANAGER_APPLICATION = None
+KEY_MANAGER_WEBHOOK_SECRET = ""
 
 
 @app.on_event("startup")
 async def log_startup() -> None:
-    global KEY_MANAGER_APPLICATION
+    global KEY_MANAGER_APPLICATION, KEY_MANAGER_WEBHOOK_SECRET
     state = check_pot_provider()
     log.info("PO token provider %s reachable=%s", POT_PROVIDER_URL, state["reachable"])
-    if os.getenv("KEY_MANAGER_BOT_TOKEN", "").strip():
+    token = os.getenv("KEY_MANAGER_BOT_TOKEN", "").strip()
+    if token:
         if not KEY_MANAGER_ADMIN_TOKEN:
             log.error("KEY_MANAGER_ADMIN_TOKEN is missing; Telegram key manager bot will not start")
         else:
@@ -646,15 +648,50 @@ async def log_startup() -> None:
             KEY_MANAGER_APPLICATION = build_application()
             await KEY_MANAGER_APPLICATION.initialize()
             await KEY_MANAGER_APPLICATION.start()
-            await KEY_MANAGER_APPLICATION.updater.start_polling()
-            log.info("SMART API KEY MANAGER bot started")
+            # Webhooks replace getUpdates polling: no competing poller and no PTB updater task.
+            KEY_MANAGER_WEBHOOK_SECRET = hashlib.sha256(
+                (token + ":SMART-MUSIC-API2-webhook").encode("utf-8")
+            ).hexdigest()
+            public_domain = os.getenv("RAILWAY_PUBLIC_DOMAIN", "smart-music-api2-production.up.railway.app").strip()
+            if not public_domain.startswith(("http://", "https://")):
+                public_domain = "https://" + public_domain
+            webhook_url = public_domain.rstrip("/") + "/telegram/webhook/" + KEY_MANAGER_WEBHOOK_SECRET
+            await KEY_MANAGER_APPLICATION.bot.set_webhook(
+                url=webhook_url,
+                secret_token=KEY_MANAGER_WEBHOOK_SECRET,
+                allowed_updates=["message", "callback_query"],
+                drop_pending_updates=False,
+            )
+            log.info("SMART API KEY MANAGER webhook configured")
+
+
+@app.post("/telegram/webhook/{secret}")
+async def telegram_webhook(secret: str, request: Request):
+    if not KEY_MANAGER_APPLICATION or not KEY_MANAGER_WEBHOOK_SECRET:
+        raise HTTPException(status_code=503, detail="Telegram bot is not initialized")
+    if not hmac.compare_digest(secret, KEY_MANAGER_WEBHOOK_SECRET):
+        raise HTTPException(status_code=404, detail="Not found")
+    supplied = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
+    if not hmac.compare_digest(supplied, KEY_MANAGER_WEBHOOK_SECRET):
+        raise HTTPException(status_code=403, detail="Invalid Telegram webhook secret")
+    try:
+        from telegram import Update
+        payload = await request.json()
+        update = Update.de_json(payload, KEY_MANAGER_APPLICATION.bot)
+        await KEY_MANAGER_APPLICATION.process_update(update)
+    except Exception as exc:
+        log.exception("Telegram webhook update failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=500, detail="Could not process Telegram update") from exc
+    return {"ok": True}
 
 
 @app.on_event("shutdown")
 async def stop_key_manager_bot() -> None:
     global KEY_MANAGER_APPLICATION
     if KEY_MANAGER_APPLICATION is not None:
-        await KEY_MANAGER_APPLICATION.updater.stop()
-        await KEY_MANAGER_APPLICATION.stop()
-        await KEY_MANAGER_APPLICATION.shutdown()
-        KEY_MANAGER_APPLICATION = None
+        try:
+            await KEY_MANAGER_APPLICATION.bot.delete_webhook(drop_pending_updates=False)
+        finally:
+            await KEY_MANAGER_APPLICATION.stop()
+            await KEY_MANAGER_APPLICATION.shutdown()
+            KEY_MANAGER_APPLICATION = None
