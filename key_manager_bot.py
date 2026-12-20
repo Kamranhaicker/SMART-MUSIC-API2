@@ -10,7 +10,7 @@ from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 
 BOT_TOKEN = os.getenv("KEY_MANAGER_BOT_TOKEN", "").strip()
-API_BASE_URL = os.getenv("API_BASE_URL", "https://smart-music-api-production.up.railway.app").rstrip("/")
+API_BASE_URL = os.getenv("API_BASE_URL", "https://smart-music-api2-production.up.railway.app").rstrip("/")
 ADMIN_TOKEN = os.getenv("KEY_MANAGER_ADMIN_TOKEN", "").strip()
 OWNER_ID = int(os.getenv("KEY_MANAGER_OWNER_ID", "9256807263"))
 ADMINS_FILE = Path(os.getenv("KEY_MANAGER_ADMINS_FILE", "/app/data/key_manager_admins.json"))
