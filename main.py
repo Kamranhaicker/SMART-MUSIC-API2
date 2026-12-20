@@ -689,9 +689,8 @@ async def telegram_webhook(secret: str, request: Request):
 async def stop_key_manager_bot() -> None:
     global KEY_MANAGER_APPLICATION
     if KEY_MANAGER_APPLICATION is not None:
-        try:
-            await KEY_MANAGER_APPLICATION.bot.delete_webhook(drop_pending_updates=False)
-        finally:
-            await KEY_MANAGER_APPLICATION.stop()
-            await KEY_MANAGER_APPLICATION.shutdown()
-            KEY_MANAGER_APPLICATION = None
+        # Do not delete the remote webhook during shutdown: a rolling restart
+        # can overlap the replacement process which has already registered it.
+        await KEY_MANAGER_APPLICATION.stop()
+        await KEY_MANAGER_APPLICATION.shutdown()
+        KEY_MANAGER_APPLICATION = None
