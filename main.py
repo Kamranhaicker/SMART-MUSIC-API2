@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+# SMART-MUSIC-API2 deployment marker: webhook-only key manager (no getUpdates polling).
+
 import base64
 import hmac
 import hashlib
@@ -84,7 +86,7 @@ def check_pot_provider(timeout: float = 3.0) -> dict[str, Any]:
 
 app = FastAPI(
     title=APP_NAME,
-    version="2.0.0",
+    version="2.0.1",
     description="Audio/video metadata, direct stream URL and download API powered by yt-dlp.",
 )
 
@@ -662,7 +664,7 @@ async def log_startup() -> None:
                 allowed_updates=["message", "callback_query"],
                 drop_pending_updates=False,
             )
-            log.info("SMART API KEY MANAGER webhook configured")
+            log.info("SMART API KEY MANAGER webhook configured [WEBHOOK-ONLY BUILD 2.0.1]")
 
 
 @app.post("/telegram/webhook/{secret}")
