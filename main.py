@@ -27,6 +27,7 @@ from starlette.background import BackgroundTask
 
 APP_NAME = "SMART MUSIC API"
 API_KEY = os.getenv("API_KEY", "").strip()
+API_KEYS = list(dict.fromkeys([key.strip() for key in os.getenv("API_KEYS", "").split(",") if key.strip()] + ([API_KEY] if API_KEY else [])))
 KEY_MANAGER_ADMIN_TOKEN = os.getenv("KEY_MANAGER_ADMIN_TOKEN", "").strip()
 API_KEYS_DB_PATH = Path(os.getenv("API_KEYS_DB_PATH", "/app/data/api_keys.db"))
 COOKIES_FILE = Path(os.getenv("YOUTUBE_COOKIES_FILE", "/app/cookies.txt"))
@@ -141,14 +142,26 @@ def _require_admin(token: str | None) -> None:
 
 
 def authorize(x_api_key: str | None, api_key: str | None = None, required_type: str = "music") -> None:
-    supplied_key = x_api_key or api_key or ""
-    if API_KEY and supplied_key and hmac.compare_digest(supplied_key, API_KEY):
-        return
-    actual_type = _managed_key_type(supplied_key)
-    if actual_type == required_type:
-        return
-    if actual_type:
-        raise HTTPException(status_code=403, detail=f"This API key is for {actual_type}, not {required_type}")
+    # Check both supported credential locations. A stale header must not mask a
+    # valid query key, and multiple static keys can be configured via API_KEYS.
+    candidates = list(dict.fromkeys(
+        value.strip() for value in (x_api_key, api_key) if value and value.strip()
+    ))
+    if not candidates:
+        raise HTTPException(status_code=401, detail="Invalid or missing API key")
+
+    wrong_type = None
+    for supplied_key in candidates:
+        if any(hmac.compare_digest(supplied_key, configured) for configured in API_KEYS):
+            return
+        actual_type = _managed_key_type(supplied_key)
+        if actual_type == required_type:
+            return
+        if actual_type:
+            wrong_type = actual_type
+
+    if wrong_type:
+        raise HTTPException(status_code=403, detail=f"This API key is for {wrong_type}, not {required_type}")
     raise HTTPException(status_code=401, detail="Invalid or missing API key")
 
 
